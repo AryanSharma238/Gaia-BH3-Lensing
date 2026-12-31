@@ -17,10 +17,10 @@ BH3_MAG = 9.08
 PHOTONS_AT_ZERO = 4.5e9 * 0.35 * np.pi / 4 * (DIAMETER**2 - INNER_DIAMETER**2) * 0.4
 
 STARS = {
-    "A": {"separation": 2.80, "mag": 16.70, "shift": 128},
-    "B": {"separation": 2.73, "mag": 17.50, "shift": 141},
-    "C": {"separation": 1.80, "mag": 17.90, "shift": 185},
-    "D": {"separation": 2.05, "mag": 17.05, "shift": 187},
+    "A": {"separation": 2.80, "mag": 16.70, "shift": 129},
+    "B": {"separation": 2.72, "mag": 17.50, "shift": 139},
+    "C": {"separation": 1.81, "mag": 17.90, "shift": 195},
+    "D": {"separation": 2.05, "mag": 17.05, "shift": 184},
 }
 
 CONDITIONS = {
