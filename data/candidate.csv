@@ -1,2 +1,2 @@
-name,source_id,epoch,x,y,x_error,y_error,pmra,pmra_error,pmdec,pmdec_error,parallax,parallax_error,min_distance_kpc,k_mag
-E,UKIDSS 438671229536,2008.9,-1338,-6147,50,50,-2.7,3.0,-5.3,3.0,0,100,0.59,17.9
+name,source_id,epoch,x,y,x_error,y_error,pmra,pmra_error,pmdec,pmdec_error,distance_kpc,distance_error_kpc,k_mag
+E,UKIDSS 438671229536,2008.9,-1338,-6147,50,50,-2.7,3.0,-5.3,3.0,6.8,2.5,17.9
