@@ -1,12 +1,14 @@
+import csv
 import numpy as np
 from forecast_mass import LENS_MOTION, apparent_position, lens_slopes, noise_matrix, star_parameters, star_slopes, visits
-from predict_passes import BH3_PARALLAX, EPOCH, LENS_MASS, build_covariance, draw_parallax, load_candidate, load_stars
+from predict_passes import EPOCH, LENS_MASS, build_covariance, draw_candidate_parallax, load_candidate, load_stars
 from stress_tests import CATALOGUE_ORDER, catalogue_fit, catalogue_slopes, gaia_scans, along_scan
 
 FLOOR = 50
 CLOSEST_USABLE = 0.5
 GLARE_SEPARATION = np.array([0.3, 0.4, 0.5, 0.7, 1.0, 1.5, 2.0, 3.0])
 GLARE_ERROR = np.array([650.0, 290.0, 150.0, 50.0, 13.0, 4.3, 1.7, 1.1])
+POOR_GLARE_ERROR = np.array([963.0, 494.0, 337.0, 123.0, 36.0, 8.9, 3.3, 1.3])
 ACCELERATIONS = np.array([0.0, 0.03, 0.3, 3.0])
 JERK_TIME = 15.0
 MASS_GRID = LENS_MASS[0] * np.linspace(-3, 5, 1601)
@@ -58,10 +60,10 @@ def candidate_star(rng):
     star = load_candidate()
     motion = np.array([rng.normal(star[k], star[k + "_error"]) for k in ("pmra", "pmdec")])
     start = np.array([rng.normal(star[k], star[k + "_error"]) for k in ("x", "y")])
-    parallax = np.clip(rng.choice(draw_parallax(star, star["parallax_error"], rng)), 0.1, 1.69)
+    parallax = draw_candidate_parallax(star, rng, 1)[0]
     elapsed = EPOCH - star["epoch"]
     parameters = np.array([*(start + motion * elapsed), *motion, parallax])
-    covariance = np.diag([star["x_error"] ** 2, star["y_error"] ** 2, star["pmra_error"] ** 2, star["pmdec_error"] ** 2, 0.25**2])
+    covariance = np.diag([star["x_error"] ** 2, star["y_error"] ** 2, star["pmra_error"] ** 2, star["pmdec_error"] ** 2, 0.15**2])
     for i in (0, 1):
         spread = star[("pmra_error", "pmdec_error")[i]]
         covariance[i, i] += (spread * elapsed) ** 2
@@ -216,7 +218,30 @@ SCHEDULES = {
     "2031, 2049": np.sort(np.concatenate([[2031.78, 2049.78], LATE])),
     "10 early": np.concatenate([visits(2031, 2035), LATE]),
     "yearly": visits(2031, 2069),
+    "to 2059": visits(2031, 2059),
 }
+
+
+def test_closest_usable():
+    global CLOSEST_USABLE, GLARE_ERROR
+    usual = CLOSEST_USABLE, GLARE_ERROR
+    rows = []
+    print("\nwith the candidate: closest usable separation (arcsec), then late, 2031 and 2049, yearly")
+    for label, problems, method, glare in (
+        ("ideal", False, "straight", GLARE_ERROR),
+        ("all problems", True, "mixture", GLARE_ERROR),
+        ("all problems, poor seeing", True, "mixture", POOR_GLARE_ERROR),
+    ):
+        GLARE_ERROR = glare
+        for CLOSEST_USABLE in (0.3, 0.5, 0.6, 0.7, 1.0):
+            results = [run(SCHEDULES[n], True, problems, method, trials=3000)["claimed"] for n in ("late", "2031, 2049", "yearly")]
+            print(f"{label:26s} {CLOSEST_USABLE}", *[f"{r:5.1f}" for r in results], flush=True)
+            rows.append([label, CLOSEST_USABLE, *[round(float(r), 1) for r in results]])
+    CLOSEST_USABLE, GLARE_ERROR = usual
+    with open("data/closest_usable.csv", "w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(["case", "separation", "late", "two_early", "yearly"])
+        writer.writerows(rows)
 
 
 def main():
@@ -233,6 +258,7 @@ def main():
                 )
 
 
+    test_closest_usable()
     print("\nstars A to D, all problems, mixture fit that assumes the standard binaries")
     changes = {
         "30% binaries": {"fraction": 0.30},

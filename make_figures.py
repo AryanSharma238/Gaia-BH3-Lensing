@@ -1,3 +1,4 @@
+import csv
 from pathlib import Path
 import numpy as np
 import matplotlib
@@ -5,7 +6,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy.interpolate import griddata
-from campaigns import GLARE_ERROR, GLARE_SEPARATION
+from campaigns import GLARE_ERROR, GLARE_SEPARATION, POOR_GLARE_ERROR
 from measure_candidate import CUTOUTS, IMAGES, bh3_position, gaia_position, remove_glare
 from predict_passes import load_candidate, load_stars, predict_pass
 
@@ -108,7 +109,7 @@ def figure_passes():
 
 
 def figure_schedule():
-    figure, axes = plt.subplots(1, 2, figsize=(7.2, 2.5), layout="constrained")
+    figure, axes = plt.subplots(1, 3, figsize=(7.2, 2.5), layout="constrained")
     years = np.arange(2031, 2055)
     for name, color, style, label, height in (
         ("without", "#0072B2", "-", "Stars A to D", 28.6),
@@ -118,26 +119,42 @@ def figure_schedule():
         axes[0].plot(years, table[0], style, color=color, lw=1.6, marker="o", ms=2.5)
         axes[0].text(2032, height, label, color=color)
     axes[0].axvline(2049.95, color="#6B6B6B", lw=0.8, ls=":")
-    axes[0].text(2049.5, 14.5, "camera\nchange", color="#555555", fontsize=7, ha="right", va="center")
+    axes[0].text(2049.2, 14.5, "camera\nchange", color="#555555", fontsize=7, ha="right", va="center")
     axes[0].set_ylim(0, 32)
-    axes[0].set_xlabel("Year of the second early visit (first in 2031)")
+    axes[0].set_xticks([2030, 2040, 2050])
+    axes[0].set_xlabel("Year of second early visit")
     axes[0].set_ylabel("Error on lens mass (%)")
 
     axes[1].plot(GLARE_SEPARATION, GLARE_ERROR, "-o", color="#222222", ms=3, lw=1.3)
-    axes[1].axhline(50, color="#6B6B6B", lw=0.8, ls="--")
-    axes[1].text(2.9, 57, "50 µas assumed for all other errors", color="#555555", fontsize=7, ha="right")
-    axes[1].axvspan(0.15, 0.46, color=COLORS["E"], alpha=0.13, lw=0)
-    axes[1].text(0.375, 0.62, "closest\napproach\nof E", color=COLORS["E"], fontsize=7, ha="center")
+    axes[1].plot(GLARE_SEPARATION, POOR_GLARE_ERROR, "--s", color="#6B6B6B", ms=2.5, lw=1)
+    axes[1].text(1.03, 60, "poor seeing", color="#555555", fontsize=7)
+    axes[1].text(0.62, 6.5, "normal\nnight", color="#222222", fontsize=7, ha="center")
+    axes[1].axhline(50, color="#0072B2", lw=0.8, ls=":")
+    axes[1].text(3.2, 33, "50 µas", color="#0072B2", fontsize=7, ha="right")
     axes[1].set_xscale("log")
     axes[1].set_yscale("log")
-    axes[1].set_xlim(0.28, 3.3)
-    axes[1].set_ylim(0.5, 1200)
+    axes[1].set_xlim(0.27, 3.4)
+    axes[1].set_ylim(0.7, 1500)
     axes[1].set_xticks([0.3, 0.5, 1, 2, 3], ["0.3", "0.5", "1", "2", "3"])
     axes[1].set_yticks([1, 10, 100, 1000], ["1", "10", "100", "1000"])
     axes[1].minorticks_off()
     axes[1].set_xlabel("Separation from BH3 (arcsec)")
-    axes[1].set_ylabel("Position error from glare (µas)")
-    for axis, text in zip(axes, "ab"):
+    axes[1].set_ylabel("Error from glare (µas)")
+
+    with open("data/closest_usable.csv") as f:
+        rows = [row for row in csv.DictReader(f) if row["case"] == "all problems"]
+    limits = [float(row["separation"]) for row in rows]
+    for key, color, style, label, x, y in (
+        ("late", "#B85C00", "-o", "2055-69 only", 0.63, 29),
+        ("two_early", "#00795A", "--s", "+ 2031 and 2049", 0.66, 17.5),
+        ("yearly", "#222222", ":^", "every year", 0.77, 1.6),
+    ):
+        axes[2].plot(limits, [float(row[key]) for row in rows], style, color=color, ms=3, lw=1.4)
+        axes[2].text(x, y, label, color=color, fontsize=7, ha="right" if key == "late" else "left")
+    axes[2].set_ylim(0, 42)
+    axes[2].set_xlabel("Closest usable separation (arcsec)")
+    axes[2].set_ylabel("Error, stars A to E (%)")
+    for axis, text in zip(axes, "abc"):
         letter(axis, text)
     figure.savefig(FOLDER / "fig2_schedule.png", bbox_inches="tight")
     return figure

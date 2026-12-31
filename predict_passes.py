@@ -78,13 +78,18 @@ def load_candidate(path="data/candidate.csv"):
     return {key: value if key in ("name", "source_id") else float(value) for key, value in row.items()}
 
 
+def draw_candidate_parallax(star, rng, count):
+    distance = rng.normal(star["distance_kpc"], star["distance_error_kpc"], 3 * count)
+    return 1 / distance[distance > 0.6][:count]
+
+
 def draw_candidate(star, rng):
     vx = rng.normal(star["pmra"], star["pmra_error"], DRAWS)
     vy = rng.normal(star["pmdec"], star["pmdec_error"], DRAWS)
     elapsed = EPOCH - star["epoch"]
     x = star["x"] + rng.normal(0, star["x_error"], DRAWS) + vx * elapsed
     y = star["y"] + rng.normal(0, star["y_error"], DRAWS) + vy * elapsed
-    parallax = draw_parallax(star, star["parallax_error"], rng)
+    parallax = draw_candidate_parallax(star, rng, DRAWS)
     vx = vx - rng.normal(*BH3_PMRA, DRAWS)
     vy = vy - rng.normal(*BH3_PMDEC, DRAWS)
     return x, y, vx, vy, parallax
@@ -192,6 +197,13 @@ def main():
     print(np.percentile(candidate["shift"], [2.5, 50, 97.5]).round(0))
     for limit in (200, 500):
         print(f"chance of a shift above {limit} uas: {100 * np.mean(candidate['shift'] > limit):.1f}")
+
+    print("\nCandidate with other spreads in proper motion (mas/yr): separation, median shift, chance above 500 uas")
+    for spread in (1.5, 3, 5, 8, 10):
+        star = {**load_candidate(), "pmra_error": spread, "pmdec_error": spread}
+        result = predict_pass(star, np.random.default_rng(3))
+        share = 100 * np.mean(result["shift"] > 500)
+        print(spread, summarize(result["separation"], 2), f"{np.median(result['shift']):.0f}", f"{share:.0f}%", sep="  ")
 
     stars = load_stars()
     behind, above, count = chances_without_limits(stars, np.random.default_rng(2))
