@@ -11,8 +11,10 @@ from predict_passes import (
     LENS_CONSTANT,
     LENS_MASS,
     MAS_PER_DEGREE,
+    OTHER_SCALES,
     image_shift,
     load_stars,
+    parallax_factors,
     predict_pass,
 )
 
@@ -20,6 +22,7 @@ LENS_MOTION = np.array([BH3_PMRA[0], BH3_PMDEC[0]])
 STEPS = [0.01, 0.01, 0.001, 0.001, 0.001]
 ORDER = ["ra", "dec", "pmra", "pmdec", "parallax"]
 BINARY_FRACTION = 0.45
+BLACK_HOLE_MASS = 31.11
 NEW_INSTRUMENT_YEAR = 2050
 CURRENT_TELESCOPES = {
     "Keck AO": (70, 150),
@@ -31,22 +34,6 @@ CURRENT_TELESCOPES = {
 def visits(first_year, last_year):
     years = np.arange(first_year, last_year + 1)
     return np.sort(np.concatenate([years + 0.32, years + 0.78]))
-
-
-def parallax_factors(times):
-    days = (times - 2000) * 365.25
-    anomaly = np.radians(357.529 + 0.98560028 * days)
-    longitude = 280.459 + 0.98564736 * days
-    longitude = np.radians(longitude + 1.915 * np.sin(anomaly) + 0.02 * np.sin(2 * anomaly))
-    tilt = np.radians(23.44)
-    radius = 1.00014 - 0.01671 * np.cos(anomaly)
-    x = -radius * np.cos(longitude)
-    y = -radius * np.sin(longitude) * np.cos(tilt)
-    z = -radius * np.sin(longitude) * np.sin(tilt)
-    ra, dec = np.radians(BH3_RA), np.radians(BH3_DEC)
-    east = x * np.sin(ra) - y * np.cos(ra)
-    north = (x * np.cos(ra) + y * np.sin(ra)) * np.sin(dec) - z * np.cos(dec)
-    return np.column_stack([east, north])
 
 
 def star_parameters(star, rng):
@@ -79,7 +66,14 @@ def load_reference_stars(path="data/reference_stars.csv"):
 
 
 def halo_mass(distance):
-    return 4.64 * (distance / 1078) ** 0.75
+    """Projected mass (solar) within a distance (au), from equation 12 of Adamek et al. (2019)."""
+    gravity, solar_mass, au = 6.674e-11, 1.989e30, 1.496e11
+    equality_time, equality_density = 2.4e12, 2.1e-16
+    radius = np.asarray(distance) * au
+    scale = equality_time**1.5 * (2 * gravity * BLACK_HOLE_MASS * solar_mass) ** 0.75
+    density = equality_density / 2 * scale * radius**-2.25
+    sphere = 4 * np.pi * density * radius**3 / 0.75
+    return 1.35 * sphere / solar_mass
 
 
 def apparent_position(parameters, times, mass, halo=0):
@@ -238,6 +232,10 @@ def main():
     show("without A", [stars[n] for n in "BCD"])
     show("without C", [stars[n] for n in "ABD"])
     show("without A and C", [stars[n] for n in "BD"])
+    for scale in OTHER_SCALES:
+        changed = [{**s, "min_distance_kpc": 0, "distance_scale": scale} for s in load_stars()]
+        group = [(star_parameters(s, np.random.default_rng(1)), catalogue_errors(s)) for s in changed]
+        show(f"no limits, prior {scale} kpc", group)
     show("20 uas per visit", precision=20)
     for slow in (10, 25, 50):
         show(f"slow error {slow} uas", slow_error=slow)

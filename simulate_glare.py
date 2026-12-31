@@ -17,11 +17,14 @@ BH3_MAG = 9.08
 PHOTONS_AT_ZERO = 4.5e9 * 0.35 * np.pi / 4 * (DIAMETER**2 - INNER_DIAMETER**2) * 0.4
 
 STARS = {
-    "A": {"separation": 2.80, "mag": 16.70, "shift": 129},
-    "B": {"separation": 2.72, "mag": 17.50, "shift": 139},
-    "C": {"separation": 1.81, "mag": 17.90, "shift": 195},
-    "D": {"separation": 2.05, "mag": 17.05, "shift": 184},
+    "A": {"separation": 2.80, "mag": 15.9, "shift": 134},
+    "B": {"separation": 2.72, "mag": 16.8, "shift": 143},
+    "C": {"separation": 1.81, "mag": 17.2, "shift": 202},
+    "D": {"separation": 2.05, "mag": 16.4, "shift": 190},
 }
+CANDIDATE_MAG = 17.9
+CANDIDATE_SEPARATIONS = [3.0, 2.0, 1.5, 1.0, 0.7, 0.5, 0.4, 0.3]
+SKY_MAG = 13.0
 
 CONDITIONS = {
     "normal": {"r0": 0.155, "low_order": 0.80, "polish_nm": 35, "segment_nm": 30},
@@ -157,7 +160,8 @@ def measure_position(night, star, shift, glare, rng, hours=1):
     flux = 10 ** (-0.4 * (star["mag"] - BH3_MAG))
 
     background = glare * cut_box(night["image"], x, y, HALF_BOX)
-    scene = background + flux * shifted_star(night["spectrum"], move * cos, move * sin)
+    sky = 10 ** (-0.4 * (SKY_MAG - BH3_MAG)) * PIXEL**2
+    scene = background + sky + flux * shifted_star(night["spectrum"], move * cos, move * sin)
     photons = PHOTONS_AT_ZERO * 10 ** (-0.4 * BH3_MAG) * 3600 * hours
     observed = rng.poisson(np.clip(scene, 0, None) * photons) / photons
 
@@ -175,12 +179,43 @@ def position_error(nights, star, glare, pairs, rng):
     return np.sqrt(np.mean(np.square(errors)) / 2)
 
 
+def measured_offset(night, true_image, star, glare, rng, angle):
+    x = int(np.rint(CENTER + star["separation"] / PIXEL * np.cos(angle)))
+    y = int(np.rint(CENTER + star["separation"] / PIXEL * np.sin(angle)))
+    flux = 10 ** (-0.4 * (star["mag"] - BH3_MAG))
+    sky = 10 ** (-0.4 * (SKY_MAG - BH3_MAG)) * PIXEL**2
+    scene = glare * cut_box(true_image, x, y, HALF_BOX) + sky
+    scene = scene + flux * cut_box(true_image, CENTER, CENTER, HALF_BOX)
+    photons = PHOTONS_AT_ZERO * 10 ** (-0.4 * BH3_MAG) * 3600
+    observed = rng.poisson(np.clip(scene, 0, None) * photons) / photons
+    fit = night["fitter"] @ observed.ravel()
+    return fit[1:3] / fit[0] * PIXEL * 1e6
+
+
+def mismatch_test(nights, share, rng, trials=300):
+    names = list(STARS)
+    same, different = np.zeros((2, trials, len(names), 2))
+    for i in range(trials):
+        order = rng.permutation(len(nights))
+        assumed = nights[order[0]]
+        angles = rng.uniform(0, 2 * np.pi, len(names))
+        for j, name in enumerate(names):
+            for store, pick in ((same, order[1]), (different, order[1 + j])):
+                truth = (1 - share) * assumed["image"] + share * nights[pick]["image"]
+                store[i, j] = measured_offset(assumed, truth, STARS[name], 1, rng, angles[j])
+    for label, values in (("same for every star", same), ("different for each star", different)):
+        absolute = np.sqrt(np.mean(values**2, axis=(0, 2)))
+        relative = np.sqrt(np.mean((values - values[:, -1:]) ** 2, axis=(0, 2)))[:-1]
+        print(f"mismatch {label}: absolute", absolute.round(1), " relative to star D", relative.round(1))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--condition", choices=CONDITIONS, default="normal")
     parser.add_argument("--nights", type=int, default=4)
     parser.add_argument("--pairs", type=int, default=400)
     parser.add_argument("--glare", type=float, default=1.0)
+    parser.add_argument("--mismatch", type=float, default=0.0)
     args = parser.parse_args()
 
     nights = []
@@ -193,6 +228,12 @@ def main():
     for name, star in STARS.items():
         error = position_error(nights, star, args.glare, args.pairs, rng)
         print(f"star {name}: {error:.2f} uas per visit")
+    for separation in CANDIDATE_SEPARATIONS:
+        star = {"separation": separation, "mag": CANDIDATE_MAG, "shift": 360 / separation}
+        error = position_error(nights, star, args.glare, args.pairs, rng)
+        print(f"candidate at {separation} arcsec: {error:.1f} uas per visit", flush=True)
+    if args.mismatch:
+        mismatch_test(nights, args.mismatch, rng)
 
 
 if __name__ == "__main__":

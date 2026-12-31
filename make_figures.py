@@ -1,149 +1,149 @@
-import matplotlib.pyplot as plt
+from pathlib import Path
 import numpy as np
-from matplotlib.colors import LogNorm
+import matplotlib
 
-import simulate_glare as glare
-from forecast_mass import LENS_MOTION, catalogue_errors, mass_error, star_parameters, visits
-from predict_passes import EPOCH, load_stars, predict_pass
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from scipy.interpolate import griddata
+from campaigns import GLARE_ERROR, GLARE_SEPARATION
+from measure_candidate import CUTOUTS, IMAGES, bh3_position, gaia_position, remove_glare
+from predict_passes import load_candidate, load_stars, predict_pass
 
-COLORS = {"A": "#0a62a6", "B": "#c65102", "C": "#007a5e", "D": "#6a3d9a"}
-LINES = {"A": "-", "B": "--", "C": "-.", "D": ":"}
-PRECISIONS = [(100, "#555555", "-"), (50, "#c65102", "--"), (20, "#007a5e", "-."), (10, "#0a62a6", ":")]
-GLARE_TESTS = [
-    ("normal", 1, "Normal night", "o", "#1b6ca8", 8),
-    ("poor_air", 1, "Poor air", "s", "#5b9bc8", 4),
-    ("rough_mirror", 1, "Rough mirror", "^", "#0b3c5d", 4),
-    ("rough_mirror", 10, "Rough mirror, 10x glare", "D", "#d07a1e", 4),
-]
+COLORS = {"A": "#0072B2", "B": "#B85C00", "C": "#00795A", "D": "#6A3D9A", "E": "#C00000"}
+STYLES = {"A": "-", "B": "--", "C": "-.", "D": ":", "E": "-"}
+FOLDER = Path("figures")
+plt.rcParams.update(
+    {
+        "font.size": 8,
+        "axes.labelsize": 8,
+        "xtick.labelsize": 7,
+        "ytick.labelsize": 7,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "legend.frameon": False,
+        "savefig.dpi": 400,
+    }
+)
 
 
-def label_panels(*axes):
-    for letter, ax in zip("ab", axes):
-        ax.text(-0.18, 1.02, letter, transform=ax.transAxes, fontsize=10, weight="bold")
+def letter(axes, text):
+    axes.text(-0.02, 1.04, text, transform=axes.transAxes, fontsize=10, fontweight="bold", ha="right")
 
 
-def draw_passes(stars):
-    fig, (left, right) = plt.subplots(1, 2, figsize=(6.9, 3.1), layout="constrained")
-    path = LENS_MOTION * (np.array([[2017.5], [2075]]) - EPOCH) / 1000
-    left.plot(path[:, 0], path[:, 1], color="#444444", lw=2)
-    for year in range(2020, 2071, 10):
-        x, y = LENS_MOTION * (year - EPOCH) / 1000
-        left.plot(x, y, "o", color="#444444", ms=4)
-        left.text(x + 0.25, y, str(year), ha="right", va="center")
-    left.text(2.4, 0.75, "Gaia BH3 path")
+def cleaned_image(index):
+    cutouts = np.load(CUTOUTS)
+    image, x, y = [cutouts[f"{key}{index}"].astype(float) for key in ("image", "x", "y")]
+    cleaned, _, noise = remove_glare(image, x, y, IMAGES[index][1])
+    return cleaned / noise, x, y
 
-    years = np.linspace(2018, 2085, 135)
-    places = {"A": (2030, 146), "B": (2062, 118), "C": (2057, 199), "D": (2074, 196)}
-    moves = {"A": (-0.35, 0), "B": (-0.35, 0.45), "C": (-0.35, -0.45), "D": (0.35, 0)}
-    for star in stars:
+
+def stacked_image():
+    side = np.arange(-9.6, 5.8, 0.2)
+    x, y = np.meshgrid(side, np.arange(-9.6, 0, 0.2))
+    total = np.zeros_like(x)
+    for index in range(len(IMAGES)):
+        cleaned, x_old, y_old = cleaned_image(index)
+        total += griddata((x_old.ravel(), y_old.ravel()), cleaned.ravel(), (x, y), method="linear")
+    return total / np.sqrt(len(IMAGES)), x, y
+
+
+def draw_field(axes, index, name):
+    if index is None:
+        image, x, y = stacked_image()
+        label, year, top = "all four images", 2008.9, 14
+    else:
+        image, x, y = cleaned_image(index)
+        band, year = IMAGES[index]
+        label, top = f"{band}, {int(year)}", 7
+    axes.pcolormesh(x, y, image, cmap="gray_r", vmin=-top / 5, vmax=top, shading="nearest", rasterized=True)
+    for star in load_stars():
+        place = gaia_position(star, year)
+        axes.plot(*place, "o", mfc="none", mec=COLORS[star["name"]], ms=11, mew=1)
+        side = {"A": -0.8, "B": -0.8, "C": 0.1, "D": 0.8}[star["name"]]
+        axes.text(place[0] + side, place[1] - 0.8, star["name"], color=COLORS[star["name"]], ha="center", va="center", fontweight="bold")
+    axes.plot([-1.75, -2.35], [-6.15, -6.15], color=COLORS["E"], lw=1.5)
+    axes.plot([-1.34, -1.34], [-6.6, -7.2], color=COLORS["E"], lw=1.5)
+    axes.text(-2.0, -5.5, "E", color=COLORS["E"], ha="center", va="center", fontweight="bold")
+    path = np.array([bh3_position(t) for t in (2030, 2070)])
+    axes.plot(path[:, 0], path[:, 1], color="#222222", lw=0.9)
+    for t in (2030, 2040, 2050, 2060, 2070):
+        spot = bh3_position(t)
+        axes.plot(*spot, "o", color="#222222", ms=2.5)
+        if name and t in (2050, 2070):
+            axes.text(spot[0] + 0.3, spot[1], str(t), fontsize=7, ha="right", va="center")
+    axes.set_aspect("equal")
+    axes.set_xlim(2.8, -5.6)
+    axes.set_ylim(-9.4, -1)
+    axes.set_xlabel("East offset (arcsec)")
+    axes.text(0.03, 0.03, label, transform=axes.transAxes, fontsize=7)
+
+
+def figure_passes():
+    figure, axes = plt.subplots(1, 3, figsize=(7.2, 2.65), width_ratios=[1, 1, 1.25], layout="constrained")
+    draw_field(axes[0], None, True)
+    draw_field(axes[1], 3, False)
+    axes[0].set_ylabel("North offset (arcsec)")
+    axes[1].set_yticklabels([])
+    years = np.arange(2020, 2086, 0.5)
+    ends = {}
+    for star in [*load_stars(), load_candidate()]:
         name = star["name"]
-        x, y = star_parameters(star, np.random.default_rng(1))[:2] / 1000
-        side = "right" if name == "D" else "left"
-        left.plot(x, y, "*", color=COLORS[name], ms=10)
-        left.text(x + moves[name][0], y + moves[name][1], name, color=COLORS[name], weight="bold", ha=side, va="center")
-        low, middle, high = predict_pass(star, np.random.default_rng(1), years)["curve"].T
-        right.fill_between(years, low, high, color=COLORS[name], alpha=0.15, lw=0)
-        right.plot(years, middle, LINES[name], color=COLORS[name], lw=1.8)
-        right.text(*places[name], name, color=COLORS[name], weight="bold", ha="center")
-    left.set(xlim=(4.2, -6), ylim=(-10, 1.5), xlabel="East offset (arcsec)", ylabel="North offset (arcsec)")
-    left.set_aspect("equal")
-    right.set(xlim=(2018, 2085), ylim=(0, 235), xlabel="Year", ylabel="Predicted shift (µas)")
-    label_panels(left, right)
-    fig.savefig("figures/fig1_passes.png")
+        curve = predict_pass(star, np.random.default_rng(1), years)["curve"]
+        axes[2].fill_between(years, curve[:, 0], curve[:, 2], color=COLORS[name], alpha=0.15, lw=0)
+        axes[2].plot(years, curve[:, 1], STYLES[name], color=COLORS[name], lw=1.5)
+        ends[name] = curve[:, 1].max()
+    axes[2].set_yscale("log")
+    axes[2].set_ylim(30, 4000)
+    axes[2].set_yticks([50, 100, 200, 500, 1000, 2000], ["50", "100", "200", "500", "1000", "2000"])
+    axes[2].minorticks_off()
+    for name, x, y in (("A", 2032, 160), ("B", 2071, 96), ("C", 2076, 260), ("D", 2082, 175), ("E", 2050, 1000)):
+        axes[2].text(x, y, name, color=COLORS[name], fontweight="bold", ha="center")
+    axes[2].set_xlim(2020, 2085)
+    axes[2].set_xlabel("Year")
+    axes[2].set_ylabel("Predicted shift (µas)")
+    for axis, text in zip(axes, "abc"):
+        letter(axis, text)
+    figure.savefig(FOLDER / "fig1_passes.png", bbox_inches="tight")
+    return figure
 
 
-def draw_forecast(stars):
-    rng = np.random.default_rng(1)
-    everyone = [(star_parameters(s, rng), catalogue_errors(s)) for s in stars]
-    fig, (left, right) = plt.subplots(1, 2, figsize=(6.9, 2.6), layout="constrained")
-    ends, starts = np.arange(2036, 2081), np.arange(2031, 2061)
-    for precision, color, line in PRECISIONS:
-        errors = [mass_error(everyone, visits(2031, end - 1), precision=precision) for end in ends]
-        left.plot(ends, errors, line, color=color)
-        left.text(2081, errors[-1], f"{precision} µas", color=color, va="center")
-    for precision, color, line in PRECISIONS[1:3]:
-        errors = [mass_error(everyone, visits(start, 2069), precision=precision) for start in starts]
-        right.plot(starts, errors, line, color=color)
-        right.text(2060.7, errors[-1], f"{precision} µas", color=color, va="center")
-    late = visits(2055, 2069)
-    before = mass_error(everyone, late)
-    after = mass_error(everyone, np.concatenate([visits(2031, 2031), late]))
-    arrow = {"arrowstyle": "->", "color": "#c65102", "lw": 1.2}
-    right.plot(2055, after, "D", color="#c65102", ms=6)
-    right.annotate("", (2055, after * 1.15), (2055, before * 0.96), arrowprops=arrow)
-    right.annotate(
-        "50 µas, with two\nvisits added in 2031",
-        (2055, after * 0.9),
-        (2051, 3.2),
-        ha="center",
-        va="center",
-        arrowprops={"arrowstyle": "-", "lw": 0.6, "color": "#555555"},
-    )
-    left.axvspan(2063.9, 2067.8, color="#dddddd", lw=0)
-    left.text(2063, 1.25, "passes B, C, D", ha="right")
-    left.set(xlim=(2035, 2090), ylim=(1, 300), xlabel="Monitoring ends (starts 2031)")
-    right.set(xlim=(2029, 2067), ylim=(2, 100), xlabel="Monitoring starts (ends 2069)")
-    for ax, ticks in ((left, [1, 3, 10, 30, 100, 300]), (right, [2, 5, 10, 20, 50, 100])):
-        ax.set(yscale="log", ylabel="Error on lens mass (%)")
-        ax.set_yticks(ticks, [str(t) for t in ticks])
-        ax.minorticks_off()
-    label_panels(left, right)
-    fig.savefig("figures/fig2_start_year.png")
+def figure_schedule():
+    figure, axes = plt.subplots(1, 2, figsize=(7.2, 2.5), layout="constrained")
+    years = np.arange(2031, 2055)
+    for name, color, style, label, height in (
+        ("without", "#0072B2", "-", "Stars A to D", 28.6),
+        ("with", COLORS["E"], "--", "Stars A to E", 7.6),
+    ):
+        table = np.loadtxt(f"data/pairs_{name}_candidate.csv", delimiter=",")
+        axes[0].plot(years, table[0], style, color=color, lw=1.6, marker="o", ms=2.5)
+        axes[0].text(2032, height, label, color=color)
+    axes[0].axvline(2049.95, color="#6B6B6B", lw=0.8, ls=":")
+    axes[0].text(2049.5, 14.5, "camera\nchange", color="#555555", fontsize=7, ha="right", va="center")
+    axes[0].set_ylim(0, 32)
+    axes[0].set_xlabel("Year of the second early visit (first in 2031)")
+    axes[0].set_ylabel("Error on lens mass (%)")
 
-
-def draw_glare():
-    nights = {}
-    for condition, _, _, _, _, count in GLARE_TESTS:
-        if condition not in nights:
-            images = [glare.simulate_night(seed, glare.CONDITIONS[condition]) for seed in range(1, count + 1)]
-            nights[condition] = [glare.prepare_night(image) for image in images]
-    night = nights["normal"][0]["image"]
-    scene = night.copy()
-    fig, (left, right) = plt.subplots(1, 2, figsize=(7.0, 3.3), layout="constrained")
-    for (name, star), angle in zip(glare.STARS.items(), np.radians([140, 35, 250, 320])):
-        flux = 10 ** (-0.4 * (star["mag"] - glare.BH3_MAG))
-        x, y = star["separation"] * np.cos(angle), star["separation"] * np.sin(angle)
-        column = int(np.rint(glare.CENTER + x / glare.PIXEL))
-        row = int(np.rint(glare.CENTER + y / glare.PIXEL))
-        box = glare.cut_box(night, glare.CENTER, glare.CENTER, 60)
-        scene[row - 60 : row + 61, column - 60 : column + 61] += flux * box
-        left.plot(x, y, "o", mfc="none", mec="white", ms=11)
-        left.text(x + 0.25, y + 0.22, name, color="white", fontsize=9)
-    small = scene.reshape(256, 8, 256, 8).max(axis=(1, 3)) / night.max()
-    edge = glare.CENTER * glare.PIXEL
-    shown = left.imshow(small, origin="lower", extent=[-edge, edge, -edge, edge], norm=LogNorm(1e-7, 1e-2), cmap="magma")
-    left.set(xlim=(-3.4, 3.4), ylim=(-3.4, 3.4), xlabel="Offset from BH3 (arcsec)", ylabel="Offset (arcsec)")
-    left.set_title("Simulated image", loc="left")
-    fig.colorbar(shown, ax=left, label="Brightness relative to BH3's peak", shrink=0.85)
-
-    for i, (condition, strength, label, marker, color, _) in enumerate(GLARE_TESTS):
-        rng = np.random.default_rng(5)
-        errors = [glare.position_error(nights[condition], s, strength, 400, rng) for s in glare.STARS.values()]
-        print(label, *[f"{e:.2f}" for e in errors])
-        right.plot(np.arange(4) + (i - 1.5) * 0.13, errors, marker, color=color, ms=5.5, label=label)
-    right.axhline(50, color="#444444", lw=1, ls="--")
-    right.text(3.45, 56, "50: pass mark", ha="right")
-    ticks = [0.5, 1, 2, 5, 10, 20, 50, 100]
-    right.set(yscale="log", ylim=(0.3, 120), xlim=(-0.5, 3.5), xlabel="Star", ylabel="Position error from glare (µas)")
-    right.set_xticks(range(4), list(glare.STARS))
-    right.set_yticks(ticks, [str(t) for t in ticks])
-    right.minorticks_off()
-    right.grid(axis="y", color="#dddddd", lw=0.5)
-    right.set_axisbelow(True)
-    right.set_title("Error per visit", loc="left")
-    right.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncols=2, frameon=False)
-    label_panels(left, right)
-    fig.savefig("figures/fig3_glare.png")
-
-
-def main():
-    plt.rcParams.update({"font.size": 8, "axes.labelsize": 9, "axes.titlesize": 9, "savefig.dpi": 400})
-    plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False, "savefig.bbox": "tight"})
-    stars = load_stars()
-    draw_passes(stars)
-    draw_forecast(stars)
-    draw_glare()
+    axes[1].plot(GLARE_SEPARATION, GLARE_ERROR, "-o", color="#222222", ms=3, lw=1.3)
+    axes[1].axhline(50, color="#6B6B6B", lw=0.8, ls="--")
+    axes[1].text(2.9, 57, "50 µas assumed for all other errors", color="#555555", fontsize=7, ha="right")
+    axes[1].axvspan(0.15, 0.46, color=COLORS["E"], alpha=0.13, lw=0)
+    axes[1].text(0.375, 0.62, "closest\napproach\nof E", color=COLORS["E"], fontsize=7, ha="center")
+    axes[1].set_xscale("log")
+    axes[1].set_yscale("log")
+    axes[1].set_xlim(0.28, 3.3)
+    axes[1].set_ylim(0.5, 1200)
+    axes[1].set_xticks([0.3, 0.5, 1, 2, 3], ["0.3", "0.5", "1", "2", "3"])
+    axes[1].set_yticks([1, 10, 100, 1000], ["1", "10", "100", "1000"])
+    axes[1].minorticks_off()
+    axes[1].set_xlabel("Separation from BH3 (arcsec)")
+    axes[1].set_ylabel("Position error from glare (µas)")
+    for axis, text in zip(axes, "ab"):
+        letter(axis, text)
+    figure.savefig(FOLDER / "fig2_schedule.png", bbox_inches="tight")
+    return figure
 
 
 if __name__ == "__main__":
-    main()
+    FOLDER.mkdir(exist_ok=True)
+    figure_passes()
+    figure_schedule()

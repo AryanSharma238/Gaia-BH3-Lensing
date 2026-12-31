@@ -1,25 +1,24 @@
 # Gaia BH3 lensing predictions
 
-Gaia BH3 is a black hole of about 31 solar masses, roughly 600 parsecs from Earth. It crosses the sky at 158 milliarcseconds per year, and its gravity shifts the apparent positions of the background stars it passes.
+Gaia BH3 is a black hole of about 31 solar masses, 583 parsecs from Earth. It crosses the sky at 158 milliarcseconds per year, and its gravity shifts the apparent positions of the background stars it passes.
 
-This repository predicts four of those passes from Gaia DR4 data, estimates how well they could weigh the black hole, and tests whether the stars could be measured next to its bright companion star.
+This repository predicts four passes from Gaia DR4 data, measures a faint infrared source that BH3 may pass much more closely, and works out when the stars should be observed to weigh the black hole.
 
 ## Predicted passes
 
-| Star | Gaia DR4 source | Closest approach | Separation (arcsec) | Shift (µas) |
-|---|---|---|---|---|
-| A | 4318465066420528640 | 2034.4 | 2.80 | 129 |
-| B | 4318465066396906240 | 2063.9 | 2.72 | 139 |
-| C | 4318465066396906112 | 2065.7 | 1.81 | 195 |
-| D | 4318465066396440576 | 2067.8 | 2.05 | 184 |
+| Star | Source | Closest approach | As seen from Earth | Separation (arcsec) | Median shift (µas) |
+|---|---|---|---|---|---|
+| A | Gaia DR4 4318465066420528640 | 2034.4 | 2034.7 | 2.80 | 134 |
+| B | Gaia DR4 4318465066396906240 | 2063.9 | 2063.8 | 2.72 | 143 |
+| C | Gaia DR4 4318465066396906112 | 2065.7 | 2065.8 | 1.81 | 202 |
+| D | Gaia DR4 4318465066396440576 | 2067.8 | 2068.2 | 2.05 | 190 |
+| E (candidate) | UKIDSS 438671229536 | 2059.1 ± 1.0 | 2059.0 | 0.30 ± 0.16 | about 1200 |
 
-The script uses random draws, so its shifts can differ from these by 1 µas or so.
-
-The timing of the observations matters. At 50 µas per visit, observing from 2055 to 2069 gives a mass error of 32%. Adding just two visits in 2031 lowers it to 15%. Those numbers assume ideal conditions. With hidden companions, calibration drift and a change of camera combined, they become about 47% and 32%.
+Star E is a candidate. It is detected in four UKIDSS images and did not move with BH3 between 2006 and 2009, but its distance and motion have not been measured. The prediction assumes that it is a background star with a typical motion.
 
 ## Setup
 
-Python 3.9 or newer.
+Python 3.10 or newer.
 
 ```
 pip install -r requirements.txt
@@ -31,54 +30,44 @@ Run the scripts from the top folder.
 
 ```
 python predict_passes.py
-python forecast_mass.py
-python simulate_glare.py --condition normal --nights 8
-python stress_tests.py
-python archive_search.py
+python measure_candidate.py
+python false_detections.py
+python campaigns.py
+python schedule_search.py
+python simulate_glare.py --condition normal --nights 8 --mismatch 0.1
 python make_figures.py
 ```
 
-`simulate_glare.py` takes about 20 seconds per night. It also accepts:
-
-- `--condition`: `normal`, `poor_air` or `rough_mirror`
-- `--glare`: multiplies the glare, for example `--glare 10`
-- `--pairs`: number of simulated visit pairs per star
+`campaigns.py` and `schedule_search.py` each take several minutes. `make_figures.py` needs the two `data/pairs_*.csv` files that `schedule_search.py` writes.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `predict_passes.py` | Date, separation and shift of each pass, with uncertainties |
-| `forecast_mass.py` | Mass error for different schedules, tested against missing stars, calibration drift, a change of camera, image distortion and hidden companions, plus the dark matter halo test |
+| `predict_passes.py` | Date, separation and shift of each pass, from the Solar system barycentre and from Earth, and tests of the distance assumptions |
+| `measure_candidate.py` | Removes the bright star's light from the UKIDSS images and measures star E |
+| `false_detections.py` | Counts faint UKIDSS sources around 45 similar bright stars, to test whether glare creates false ones |
+| `campaigns.py` | Simulated campaigns with companions, calibration drift and a change of camera, and three ways of fitting them |
+| `schedule_search.py` | Best years for extra visits with the total number fixed |
 | `simulate_glare.py` | Simulated K-band images from a 38.5 m telescope and the position error for each star |
-| `stress_tests.py` | Lensing already present in the Gaia data, and simulated campaigns with several problems at once: bias, scatter and coverage of the mass |
-| `archive_search.py` | Searches the MAST, ESO, Keck and Gemini archives within 60 arcsec of BH3 and saves every query |
-| `make_figures.py` | Draws the three figures into `figures/` (takes several minutes) |
-| `data/archive_search.csv` | Results, dates and queries of the archive search, with the Galactic Centre as a check that each search works |
-| `data/passing_stars.csv` | Gaia DR4 values, errors and correlations for stars A to D |
-| `data/reference_stars.csv` | Gaia DR4 values for 31 nearby stars used in the image distortion test |
-
-## Method
-
-**Passes.** Each star and BH3 move in straight lines from their Gaia DR4 positions. Catalogue errors, including their correlations, are widened by 1.5, or by 5 for star A, which Gaia flags as unreliable. Source distances combine the Gaia parallax with a distance prior.
-
-**Mass forecast.** Stars A to D each have a free position, motion and parallax, limited by the Gaia errors, and share one lens mass. The error comes from the part of the shift that ordinary motion cannot explain. Slow calibration errors are modelled as noise correlated over ten years. A change of camera between the early and late visits is modelled as an unknown constant offset for each star.
-
-**Combined tests.** Each case uses 6000 simulated campaigns. Stars that fit the lensing model poorly are dropped, as they would be in a real analysis. The Gaia catalogue values are modelled as a five-parameter fit to paths that are already lensed.
-
-**Glare.** The telescope model includes segment gaps, support arms, mirror errors and partly corrected turbulence. Stars are added with a known shift and measured again from noisy images.
+| `forecast_mass.py` | Mass error in ideal conditions, tests of each star and prior, and the halo mass |
+| `stress_tests.py` | Model of the Gaia catalogue fit, used by `campaigns.py`, and earlier tests with a simpler companion model |
+| `archive_search.py` | Searches the MAST, ESO, Keck and Gemini archives within 60 arcsec of BH3 |
+| `gaia_query.py` | Downloads all Gaia DR4 sources within 20 arcsec |
+| `make_figures.py` | Draws the figures |
+| `data/` | Gaia values for stars A to D and 31 neighbours, star E's measured position, UKIDSS image cutouts, archive search results and schedule tables |
 
 ## Limitations
 
-- Star C's parallax is uncertain. It is assumed to be farther than 1.5 kpc because of its colour.
-- Hidden companions could bend the paths of some stars. About one star in three shows this in the simulations.
-- The last three passes come after the planned 30-year life of the Extremely Large Telescope.
-- The K-band brightnesses of the four stars are estimates.
-- The glare model leaves out faint unseen stars, detector persistence and changes in camera distortion over time.
+- Star E could be a foreground star or a galaxy. A high-resolution image is needed.
+- Star C is assumed to be farther than 1.5 kpc because of its colour, which may include light from star B.
+- The companion population used in the fit is the same as in the standard simulations. Tests with other populations are at the end of `campaigns.py`.
+- The glare model leaves out saturation, detector effects and faint unseen stars.
+- A precision of 50 µas per visit is assumed, not demonstrated.
 
 ## Data
 
-This work uses data from the European Space Agency mission [Gaia](https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC).
+This work uses data from the European Space Agency mission [Gaia](https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC), and from the UKIRT Infrared Deep Sky Survey (UKIDSS).
 
 ## Author
 
