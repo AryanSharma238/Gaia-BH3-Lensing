@@ -1,6 +1,7 @@
 import csv
 import numpy as np
-from predict_passes import BH3_DEC, BH3_PMDEC, BH3_PMRA, BH3_RA, EPOCH, load_candidate, predict_pass, summarize
+from predict_passes import BH3_DEC, BH3_PARALLAX, BH3_PMDEC, BH3_PMRA, BH3_RA, EPOCH, load_candidate, predict_pass, summarize
+from forecast_mass import visits
 from source_distance import DISTANCES, LATITUDE, LONGITUDE, SUN_HEIGHT, SUN_RADIUS, distance_weights
 
 POLE_RA, POLE_DEC = np.radians([192.85948, 27.12825])
@@ -89,6 +90,25 @@ def compare_with_gaia():
         print(f"{low}-{high}", chosen.sum(), *line, f"median parallax {np.median(values['parallax'][chosen]):.2f}")
 
 
+def late_start(distance, motion, rng):
+    """Chance of no usable visit before closest approach, and the closest usable visit, for visits in 2055-69."""
+    star = load_candidate()
+    elapsed = EPOCH - star["epoch"]
+    vx, vy = motion
+    x = star["x"] + rng.normal(0, star["x_error"], COUNT) + vx * elapsed
+    y = star["y"] + rng.normal(0, star["y_error"], COUNT) + vy * elapsed
+    vx, vy = vx - BH3_PMRA[0], vy - BH3_PMDEC[0]
+    closest = EPOCH - (x * vx + y * vy) / (vx**2 + vy**2)
+    times = visits(2055, 2069)
+    separation = np.hypot(x[:, None] + vx[:, None] * (times - EPOCH), y[:, None] + vy[:, None] * (times - EPOCH)) / 1000
+    print("\nVisits in 2055-69: limit (arcsec), no usable visit before closest approach, closest usable visit (au)")
+    for limit in (0.5, 0.6, 0.7, 1.0):
+        usable = separation >= limit
+        missed = 100 * np.mean(~np.any(usable & (times < closest[:, None]), axis=1))
+        nearest = np.median(np.where(usable, separation, np.inf).min(axis=1)) * 1000 / BH3_PARALLAX[0]
+        print(limit, f"{missed:.1f}%", f"{nearest:.0f}")
+
+
 def main():
     rng = np.random.default_rng(5)
     print("Model motions at fixed distance (kpc): median and spread in RA and Dec (mas/yr)")
@@ -120,6 +140,9 @@ def main():
             f"{100 * np.mean(result['shift'] > 500):.1f}%",
             sep="  ",
         )
+
+    distance = draw_distance(rng)
+    late_start(distance, galactic_motion(distance, rng), rng)
 
 
 if __name__ == "__main__":

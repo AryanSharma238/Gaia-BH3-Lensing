@@ -190,6 +190,7 @@ def summarize(levels, truth):
         "within1": 100 * np.mean(abs(truth - 0.5) < 0.34135),
         "within2": 100 * np.mean(abs(truth - 0.5) < 0.47725),
         "widening": np.percentile(pulls, 68.27),
+        "widening2": np.percentile(pulls, 95.45) / 2,
     }
 
 
@@ -275,7 +276,7 @@ def main():
                 print(
                     f"{'all problems' if problems else 'ideal':13s} {method:9s} {name:11s}",
                     f"claimed {r['claimed']:5.1f}  scatter {r['scatter']:5.1f}  bias {r['bias']:5.1f}",
-                    f" within {r['within1']:3.0f} {r['within2']:3.0f}  widening needed {r['widening']:.2f}",
+                    f" within {r['within1']:3.0f} {r['within2']:3.0f}  widening needed for 1 and 2 sigma {r['widening']:.2f} {r['widening2']:.2f}",
                     flush=True,
                 )
 

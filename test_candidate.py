@@ -1,4 +1,6 @@
+import csv
 import numpy as np
+from scipy.optimize import least_squares
 from measure_candidate import CUTOUTS, IMAGES, blank_heights, fit_star, gaia_position, remove_glare, star_shape
 from predict_passes import load_stars
 
@@ -69,7 +71,27 @@ def ring_spots(rng, count, center, avoid):
     return np.array(spots)
 
 
+def relative_width(night, cleaned, start):
+    """Width of a source divided by the width of star D."""
+    near = np.hypot(night["x"] - start[0], night["y"] - start[1]) < 1
+    x, y, values = night["x"][near], night["y"][near], cleaned[near]
+    width, squash, angle = night["shape"]
+
+    def misfit(guess):
+        profile = star_shape(x, y, guess[:2], width * np.exp(guess[2]), squash, angle)
+        design = np.column_stack([profile, np.ones(near.sum())])
+        return (values - design @ np.linalg.lstsq(design, values, rcond=None)[0]) / night["noise"]
+
+    reach = np.array([0.4, 0.4, 1.2])
+    first = np.array([*start, 0.0])
+    return np.exp(least_squares(misfit, first, bounds=(first - reach, first + reach)).x[2])
+
+
 def main():
+    print("UKIDSS catalogue near BH3: star, class (1 = extended, -1 = point-like), chance of being a galaxy")
+    with open("data/ukidss_near_bh3.csv") as f:
+        for row in csv.DictReader(f):
+            print("   ", row["star"], row["mergedClass"], f"{float(row['pGalaxy']):.2f}")
     rng = np.random.default_rng(1)
     nights = [prepare(i) for i in range(len(IMAGES))]
     candidate = np.array([-1.338, -6.147])
@@ -99,11 +121,12 @@ def main():
     avoid = [*stars, candidate, *[g[0] for g in groups]]
     for night, (band, year) in zip(nights, IMAGES):
         height = height_at(night, night["cleaned"], candidate + night["shift"])
-        offsets, ratios, found = [], [], 0
+        offsets, ratios, widths, found = [], [], [], 0
         for spot in ring_spots(rng, FAKE_STARS, night["center"], avoid):
             fake = night["image"] + height * star_shape(night["x"], night["y"], spot, *night["shape"])
             cleaned, _, _ = remove_glare_at(fake, night)
             start = spot + rng.normal(0, 0.1, 2)
+            widths.append(relative_width(night, cleaned, spot))
             place, measured, _ = fit_star(cleaned, night["x"], night["y"], start, night["noise"], night["shape"])
             if np.hypot(*(place - spot)) < RECOVERED and measured > 0.4 * height:
                 found += 1
@@ -121,6 +144,10 @@ def main():
             np.median(ratios).round(2),
             (1.48 * np.median(abs(magnitudes - np.median(magnitudes)))).round(2),
         )
+        place, _, _ = fit_star(night["cleaned"], night["x"], night["y"], candidate + night["shift"], night["noise"], night["shape"])
+        own = relative_width(night, night["cleaned"], place)
+        low, middle, high = np.percentile(widths, [5, 50, 95])
+        print(f"    width over star D: candidate {own:.2f}, fake stars {middle:.2f} (90% range {low:.2f}-{high:.2f})")
 
 
 def remove_glare_at(image, night):

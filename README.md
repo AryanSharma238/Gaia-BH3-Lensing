@@ -66,11 +66,11 @@ python make_figures.py
 
 ## Limitations
 
-- Star E could be a galaxy or an unresolved pair. High-resolution images are needed.
+- The UKIDSS catalogue classes star E as extended, but it also classes the known stars A to D that way, because of the bright star's light. Star E could still be a galaxy or an unresolved pair. High-resolution images are needed.
 - Star C is assumed to be farther than 1.5 kpc because of its colour, which may include light from star B.
 - The companion population used in the fit is the same as in the standard simulations. Tests with other populations are at the end of `campaigns.py`.
 - The glare model leaves out saturation, detector effects and faint unseen stars.
-- The quoted mass errors in realistic campaigns are up to 8% too small, and the results scatter more than the median error. `campaigns.py` prints both.
+- The quoted mass errors in realistic campaigns are up to 8% too small for 68% coverage and up to 16% too small for 95%, and the results scatter more than the median error. `campaigns.py` prints both.
 - A precision of 50 µas per visit is assumed, not demonstrated.
 
 ## Data

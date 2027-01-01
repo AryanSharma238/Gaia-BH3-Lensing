@@ -21,7 +21,7 @@ def faint_distances(ra, dec):
     size = 30 / 3600
     wide = size / np.cos(np.radians(dec))
     query = (
-        "SELECT ra,dec,jAperMag3,hAperMag3,k_1AperMag3,priOrSec,frameSetID FROM UKIDSSDR11PLUS.gpsSource "
+        "SELECT ra,dec,jAperMag3,hAperMag3,k_1AperMag3,mergedClass,priOrSec,frameSetID FROM UKIDSSDR11PLUS.gpsSource "
         f"WHERE ra BETWEEN {ra - wide} AND {ra + wide} AND dec BETWEEN {dec - size} AND {dec + size}"
     )
     rows = read(UKIDSS + quote(query))
@@ -33,7 +33,7 @@ def faint_distances(ra, dec):
         j, h, k = [float(row[name]) for name in ("jAperMag3", "hAperMag3", "k_1AperMag3")]
         if primary and j > 0 and h > 0 and 17 < k < 18.7:
             east = (float(row["ra"]) - ra) * np.cos(np.radians(dec))
-            found.append(np.hypot(east, float(row["dec"]) - dec) * 3600)
+            found.append((np.hypot(east, float(row["dec"]) - dec) * 3600, int(float(row["mergedClass"])) == 1))
     return found
 
 
@@ -48,12 +48,13 @@ def main():
             used += 1
         if used == FIELDS:
             break
-    distances = np.array(distances)
+    distances, extended = np.array(distances).T
     print("faint J, H and K detections around", used, "bright stars, per 1000 square arcsec")
     for inner, outer in RINGS:
-        count = np.sum((distances > inner) & (distances < outer))
+        chosen = (distances > inner) & (distances < outer)
+        count = chosen.sum()
         area = np.pi * (outer**2 - inner**2) * used
-        print(f"{inner}-{outer} arcsec: {1000 * count / area:.1f} +- {1000 * np.sqrt(count) / area:.1f}  ({count})")
+        print(f"{inner}-{outer} arcsec: {1000 * count / area:.1f} +- {1000 * np.sqrt(count) / area:.1f}  ({count}), {100 * extended[chosen].mean() if count else 0:.0f}% classed as extended")
 
 
 if __name__ == "__main__":
