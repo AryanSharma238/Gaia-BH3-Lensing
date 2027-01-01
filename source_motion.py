@@ -1,6 +1,6 @@
 import csv
 import numpy as np
-from predict_passes import BH3_DEC, BH3_PARALLAX, BH3_PMDEC, BH3_PMRA, BH3_RA, EPOCH, load_candidate, predict_pass, summarize
+from predict_passes import BH3_DEC, BH3_PARALLAX, BH3_PMDEC, BH3_PMRA, BH3_RA, EPOCH, load_candidate, load_stars, predict_pass, summarize
 from forecast_mass import visits
 from source_distance import DISTANCES, LATITUDE, LONGITUDE, SUN_HEIGHT, SUN_RADIUS, distance_weights
 
@@ -109,6 +109,45 @@ def late_start(distance, motion, rng):
         print(limit, f"{missed:.1f}%", f"{nearest:.0f}")
 
 
+def own_motion():
+    """Motion of star E from the 2006 and 2009 positions in measure_candidate.py, tied to star D."""
+    places = np.array([[-1.360, -6.142], [-1.323, -6.161], [-1.299, -6.117], [-1.348, -6.142]]) * 1000
+    errors = np.array([[37, 41], [40, 44], [56, 71], [44, 59]])
+    weights = 1 / errors[:3] ** 2
+    later = (places[:3] * weights).sum(axis=0) / weights.sum(axis=0)
+    years = 2009.55 - 2006.43
+    return (later - places[3]) / years, np.hypot(1 / np.sqrt(weights.sum(axis=0)), errors[3]) / years
+
+
+def catalogue_motions(rng):
+    with open("data/ukidss_near_bh3.csv") as f:
+        rows = {r["star"]: r for r in csv.DictReader(f)}
+    stars = {s["name"]: s for s in load_stars()}
+    print("\nUKIDSS catalogue motions near BH3 in RA and Dec (mas/yr), and the difference from Gaia in sigma")
+    for name, label in (("A", "A"), ("B", "B and C"), ("D", "D")):
+        row, gaia = rows[label], stars[name]
+        motion = np.array([float(row["muRa"]), float(row["muDec"])])
+        size = float(row["sigMuRa"])
+        print(label, motion.round(1), "+-", round(size, 1), ((motion - [gaia["pmra"], gaia["pmdec"]]) / size).round(1))
+    row = rows["E"]
+    motion, size = np.array([float(row["muRa"]), float(row["muDec"])]), float(row["sigMuRa"])
+    print("E", motion.round(1), "+-", round(size, 1))
+    own, own_error = own_motion()
+    print("E from my own positions", own.round(0), "+-", own_error.round(0))
+
+    star = load_candidate()
+    field, spread = np.array([star["pmra"], star["pmdec"]]), star["pmra_error"]
+    combined = (field / spread**2 + motion / size**2) / (1 / spread**2 + 1 / size**2)
+    combined_error = 1 / np.sqrt(1 / spread**2 + 1 / size**2)
+    print("field stars and catalogue combined", combined.round(1), "+-", round(combined_error, 1))
+    print("case, year, separation (arcsec), shift (uas), chance above 200 and 500 uas")
+    for label, middle, error in (("field stars", field, spread), ("combined", combined, combined_error), ("catalogue alone", motion, size)):
+        changed = {**star, "pmra": middle[0], "pmdec": middle[1], "pmra_error": error, "pmdec_error": error}
+        result = predict_pass(changed, np.random.default_rng(3))
+        chances = [f"{100 * np.mean(result['shift'] > limit):.0f}%" for limit in (200, 500)]
+        print(label, summarize(result["year"], 1), summarize(result["separation"], 2), summarize(result["shift"], 0), *chances, sep="  ")
+
+
 def main():
     rng = np.random.default_rng(5)
     print("Model motions at fixed distance (kpc): median and spread in RA and Dec (mas/yr)")
@@ -143,6 +182,7 @@ def main():
 
     distance = draw_distance(rng)
     late_start(distance, galactic_motion(distance, rng), rng)
+    catalogue_motions(rng)
 
 
 if __name__ == "__main__":

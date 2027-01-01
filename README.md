@@ -14,7 +14,7 @@ This repository predicts four passes from Gaia DR4 data, measures a faint infrar
 | D | Gaia DR4 4318465066396440576 | 2067.8 | 2068.2 | 2.05 | 190 |
 | E (candidate) | UKIDSS 438671229536 | 2059.1 ± 1.0 | 2059.0 | 0.30 ± 0.16 | about 1300 |
 
-Star E is a candidate. It is detected in four UKIDSS images and did not move with BH3 between 2006 and 2009, and its brightness and colours suggest a dwarf star at roughly 4 to 10 kpc. Its motion has not been measured, so the prediction assumes the typical motion of field stars.
+Star E is a candidate. It is detected in four UKIDSS images and did not move with BH3 between 2006 and 2009, and its brightness and colours suggest a dwarf star at roughly 4 to 10 kpc. Its motion is poorly known, so the prediction assumes the typical motion of field stars. The UKIDSS catalogue gives a very uncertain motion, which would make the shift smaller if it were right. `source_motion.py` tests this.
 
 ## Setup
 
