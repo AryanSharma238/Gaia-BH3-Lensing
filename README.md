@@ -34,6 +34,7 @@ python measure_candidate.py
 python test_candidate.py
 python false_detections.py
 python source_distance.py
+python source_motion.py
 python gaia_query.py
 python campaigns.py
 python schedule_search.py
@@ -51,6 +52,7 @@ python make_figures.py
 | `measure_candidate.py` | Removes the bright star's light from the UKIDSS images and measures star E |
 | `test_candidate.py` | Adds fake stars to the images, and looks for false detections at random positions |
 | `source_distance.py` | Estimates the distance of star E from its magnitudes and a model of the stars in this direction |
+| `source_motion.py` | Tests star E's assumed motion against a model of Galactic rotation and against Gaia stars within 3 arcmin |
 | `false_detections.py` | Counts faint UKIDSS sources around 45 similar bright stars, to test whether glare creates false ones |
 | `campaigns.py` | Simulated campaigns with companions, calibration drift and a change of camera, three ways of fitting them, and the effect of the closest usable separation |
 | `schedule_search.py` | Best years for extra visits with the total number fixed |
@@ -58,7 +60,7 @@ python make_figures.py
 | `forecast_mass.py` | Mass error in ideal conditions, tests of each star and prior, and the halo mass |
 | `stress_tests.py` | Model of the Gaia catalogue fit, used by `campaigns.py`, and earlier tests with a simpler companion model |
 | `archive_search.py` | Searches the MAST, ESO, Keck and Gemini archives within 60 arcsec of BH3 |
-| `gaia_query.py` | Downloads all Gaia DR4 sources within 20 arcsec and lists those that BH3 passes closely |
+| `gaia_query.py` | Downloads all Gaia DR4 sources within 20 arcsec and lists those that BH3 passes closely, and downloads the motions of stars within 3 arcmin |
 | `make_figures.py` | Draws the figures |
 | `data/` | Gaia values for stars A to D and 31 neighbours, star E's measured position, UKIDSS image cutouts and field stars, dwarf star colours from Pecaut & Mamajek (2013), archive search results and tables behind the figures |
 
@@ -68,6 +70,7 @@ python make_figures.py
 - Star C is assumed to be farther than 1.5 kpc because of its colour, which may include light from star B.
 - The companion population used in the fit is the same as in the standard simulations. Tests with other populations are at the end of `campaigns.py`.
 - The glare model leaves out saturation, detector effects and faint unseen stars.
+- The quoted mass errors in realistic campaigns are up to 8% too small, and the results scatter more than the median error. `campaigns.py` prints both.
 - A precision of 50 µas per visit is assumed, not demonstrated.
 
 ## Data

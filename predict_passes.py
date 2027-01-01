@@ -130,8 +130,8 @@ def apparent_closest(star, rng, count=4000):
     return years, separations
 
 
-def predict_pass(star, rng, years=None):
-    draw = draw_candidate if "x" in star else draw_star
+def predict_pass(star, rng, years=None, draw=None):
+    draw = draw or (draw_candidate if "x" in star else draw_star)
     x, y, vx, vy, parallax = draw(star, rng)
     time = -(x * vx + y * vy) / (vx**2 + vy**2)
     separation = np.hypot(x + vx * time, y + vy * time)

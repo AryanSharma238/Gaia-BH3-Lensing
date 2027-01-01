@@ -16,12 +16,24 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 294.82785022, 14.93091
 ORDER BY phot_g_mean_mag
 """
 FIELD = Path("data/gaia_field.csv")
+WIDE_QUERY = """
+SELECT source_id, ra, dec, parallax, parallax_error, pmra, pmra_error, pmdec, pmdec_error, phot_g_mean_mag, bp_rp, ruwe
+FROM gaiadr4.gaia_source
+WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 294.82785022, 14.93091911, 0.05))
+AND pmra IS NOT NULL AND ruwe < 1.4
+"""
+WIDE_FIELD = Path("data/gaia_wide_field.csv")
+
+
+def download(query, path):
+    if not path.exists():
+        options = {"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": query}
+        path.write_text(urlopen(ARCHIVE + urlencode(options), timeout=120).read().decode())
 
 
 def main():
-    if not FIELD.exists():
-        options = {"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": QUERY}
-        FIELD.write_text(urlopen(ARCHIVE + urlencode(options), timeout=120).read().decode())
+    download(QUERY, FIELD)
+    download(WIDE_QUERY, WIDE_FIELD)
     with open(FIELD) as f:
         sources = list(csv.DictReader(f))
     print(len(sources), "sources within 20 arcsec,", sum(bool(s["pmra"]) for s in sources), "with a measured motion")

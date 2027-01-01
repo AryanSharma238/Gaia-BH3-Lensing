@@ -155,19 +155,21 @@ def simulate(stars, times, rng, trials, problems, method, binaries=DEFAULT_BINAR
                 scan = x[:, count:] * np.cos(scans[1]) + y[:, count:] * np.sin(scans[1])
                 data[:, -5:] += scan @ fit.T
         likelihood = np.zeros((trials, len(MASS_GRID)))
-        logs, centers = [], []
+        logs, centers, misfits = [], [], []
         for part in parts:
             scaled = data @ part["inverse"].T
             misfit = np.sum(scaled**2, axis=1) - np.sum((scaled @ part["basis"]) ** 2, axis=1)
+            misfits.append(misfit)
             logs.append(part["constant"] - misfit / 2)
             centers.append(data @ part["weights"])
         freedom = len(noise) - 6
-        keep = misfit < freedom + 3.5 * np.sqrt(2 * freedom)
+        # Drop a star only if none of the fits, straight or curved, describes its data.
+        keep = np.min(misfits, axis=0) < freedom + 3.5 * np.sqrt(2 * freedom)
         logs = np.array(logs) + np.log(chances / chances.sum())[:, None]
         logs = np.exp(logs - logs.max(axis=0))
         for part, height, center in zip(parts, logs, centers):
             gap = (MASS_GRID - LENS_MASS[0]) - center[:, None]
-            likelihood += height[:, None] * np.exp(-(gap**2) / 2 / part["variance"])
+            likelihood += height[:, None] * np.exp(-(gap**2) / 2 / part["variance"]) / np.sqrt(part["variance"])
         log_total += np.where(keep[:, None], np.log(likelihood + 1e-300), 0)
     posterior = np.exp(log_total - log_total.max(axis=1, keepdims=True))
     cumulative = np.cumsum(posterior, axis=1)
@@ -180,12 +182,14 @@ def simulate(stars, times, rng, trials, problems, method, binaries=DEFAULT_BINAR
 def summarize(levels, truth):
     unit = 100 / LENS_MASS[0]
     low, high = np.percentile(levels[:, 1], [15.87, 84.13])
+    pulls = abs(levels[:, 1] - LENS_MASS[0]) / (levels[:, 2] - levels[:, 0]) * 2
     return {
         "claimed": np.median(levels[:, 2] - levels[:, 0]) / 2 * unit,
         "scatter": (high - low) / 2 * unit,
         "bias": (np.median(levels[:, 1]) - LENS_MASS[0]) * unit,
         "within1": 100 * np.mean(abs(truth - 0.5) < 0.34135),
         "within2": 100 * np.mean(abs(truth - 0.5) < 0.47725),
+        "widening": np.percentile(pulls, 68.27),
     }
 
 
@@ -226,7 +230,7 @@ def test_closest_usable():
     global CLOSEST_USABLE, GLARE_ERROR
     usual = CLOSEST_USABLE, GLARE_ERROR
     rows = []
-    print("\nwith the candidate: closest usable separation (arcsec), then late, 2031 and 2049, yearly")
+    print("\nwith the candidate: closest usable separation (arcsec), then late, 2031 and 2049, yearly, and the scatter of each")
     for label, problems, method, glare in (
         ("ideal", False, "straight", GLARE_ERROR),
         ("all problems", True, "mixture", GLARE_ERROR),
@@ -234,17 +238,35 @@ def test_closest_usable():
     ):
         GLARE_ERROR = glare
         for CLOSEST_USABLE in (0.3, 0.5, 0.6, 0.7, 1.0):
-            results = [run(SCHEDULES[n], True, problems, method, trials=3000)["claimed"] for n in ("late", "2031, 2049", "yearly")]
-            print(f"{label:26s} {CLOSEST_USABLE}", *[f"{r:5.1f}" for r in results], flush=True)
-            rows.append([label, CLOSEST_USABLE, *[round(float(r), 1) for r in results]])
+            results = [run(SCHEDULES[n], True, problems, method, trials=3000) for n in ("late", "2031, 2049", "yearly")]
+            values = [r[key] for key in ("claimed", "scatter") for r in results]
+            print(f"{label:26s} {CLOSEST_USABLE}", *[f"{v:5.1f}" for v in values], flush=True)
+            rows.append([label, CLOSEST_USABLE, *[round(float(v), 1) for v in values]])
     CLOSEST_USABLE, GLARE_ERROR = usual
     with open("data/closest_usable.csv", "w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(["case", "separation", "late", "two_early", "yearly"])
+        writer.writerow(["case", "separation", "late", "two_early", "yearly", "late_scatter", "two_early_scatter", "yearly_scatter"])
         writer.writerows(rows)
 
 
+def chance_of_late_start(first_year=2055, draws=200000):
+    """Share of star E's possible paths with no usable visit before closest approach."""
+    star, rng = load_candidate(), np.random.default_rng(11)
+    motion = np.array([rng.normal(star[k], star[k + "_error"], draws) for k in ("pmra", "pmdec")])
+    start = np.array([rng.normal(star[k], star[k + "_error"], draws) for k in ("x", "y")])
+    start = start + motion * (EPOCH - star["epoch"])
+    motion = motion - LENS_MOTION[:, None]
+    closest = EPOCH - np.sum(start * motion, axis=0) / np.sum(motion**2, axis=0)
+    times = visits(first_year, 2069)
+    separation = np.hypot(*(start[:, :, None] + motion[:, :, None] * (times - EPOCH))) / 1000
+    before = times < closest[:, None]
+    print(f"\nno usable visit before closest approach if visits start in {first_year} (%)")
+    for limit in (0.5, 0.6, 0.7, 1.0):
+        print(limit, f"{100 * np.mean(~np.any(before & (separation >= limit), axis=1)):.1f}")
+
+
 def main():
+    chance_of_late_start()
     for use_candidate in (False, True):
         print("\nwith the candidate" if use_candidate else "\nstars A to D")
         for problems, method in ((False, "straight"), (True, "straight"), (True, "curved"), (True, "mixture")):
@@ -253,10 +275,9 @@ def main():
                 print(
                     f"{'all problems' if problems else 'ideal':13s} {method:9s} {name:11s}",
                     f"claimed {r['claimed']:5.1f}  scatter {r['scatter']:5.1f}  bias {r['bias']:5.1f}",
-                    f" within {r['within1']:3.0f} {r['within2']:3.0f}",
+                    f" within {r['within1']:3.0f} {r['within2']:3.0f}  widening needed {r['widening']:.2f}",
                     flush=True,
                 )
-
 
     test_closest_usable()
     print("\nstars A to D, all problems, mixture fit that assumes the standard binaries")
